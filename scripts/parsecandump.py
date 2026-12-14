@@ -28,8 +28,9 @@ def report(msg, line_info, name="", is_err=False):
                      % (line_number, line_time, name, warn, msg))
 
 class canscan:
-    def __init__(self, name, mp):
+    def __init__(self, name, mp, is_command):
         self.name = name
+        self.is_command = is_command
         self.mp = mp
         self.data = bytearray()
         self.need_scan = False
@@ -60,7 +61,7 @@ class canscan:
             if l == 5:
                 report("Ack %02x" % (data[1],), line_info, self.name)
             else:
-                msgs = self.mp.dump(data[:l])
+                msgs = self.mp.dump(data[:l], self.is_command)
                 report("%d: %s" % (l, ', '.join(msgs)), line_info, self.name)
             data[:l] = []
 
@@ -69,7 +70,8 @@ def read_candump(canfile, canid, dictionary):
     mp.process_identify(dictionary, decompress=False)
     rxid = "%03X" % (canid | 1,)
     txid = "%03X" % (canid & ~1,)
-    handlers = {rxid: canscan("RX", mp), txid: canscan("TX", mp)}
+    handlers = {rxid: canscan("RX", mp, False),
+                txid: canscan("TX", mp, True)}
 
     last_time = -1.
     line_number = 0

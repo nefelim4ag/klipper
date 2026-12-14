@@ -298,7 +298,7 @@ class SerialReader:
         out.append("Dumping send queue %d messages" % (scount,))
         for i in range(scount):
             msg = sdata[i]
-            cmds = self.msgparser.dump(msg.msg[0:msg.len])
+            cmds = self.msgparser.dump(msg.msg[0:msg.len], is_command=True)
             out.append("Sent %02d %f %f %02d: %s" % (
                 i, msg.receive_time, msg.sent_time, msg.len, ', '.join(cmds)))
         out.append("Dumping receive queue %d messages" % (rcount,))

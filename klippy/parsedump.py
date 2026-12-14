@@ -37,7 +37,7 @@ def main():
                 logging.error("Invalid data")
                 data = data[-l:]
                 continue
-            msgs = mp.dump(data[:l])
+            msgs = mp.dump(data[:l], is_command=True)
             sys.stdout.write('\n'.join(msgs[1:]) + '\n')
             data = data[l:]
 
