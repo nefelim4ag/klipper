@@ -297,17 +297,22 @@ class HandleCommandGeneration:
             data = [encoded_msgid]
         return msgproto.PT_int32().parse(data, 0)[0]
     def create_message_ids(self):
-        # Create unique ids for each message type
-        encoded_msgid = max(self.msg_to_encid.values())
-        mlist = list(self.commands.keys()) + [m for n, m in self.encoders]
-        for msgname in mlist:
-            msg = self.messages_by_name.get(msgname, msgname)
-            if msg not in self.msg_to_encid:
-                encoded_msgid += 1
-                self.msg_to_encid[msg] = encoded_msgid
-        if encoded_msgid >= 1<<14:
-            # The mcu currently assumes all message ids encode to 1 or 2 bytes
-            error("Too many message ids")
+        # Commands and responses use separate id spaces
+        cmd_msgs = [self.messages_by_name.get(n, n) for n in self.commands]
+        resp_msgs = [m for n, m in self.encoders]
+        for msg in set(cmd_msgs) & set(resp_msgs):
+            error("Message '%s' is both a command and a response" % (msg,))
+        # Ids 0/1 (identify) stay reserved in both id spaces
+        first_msgid = max(self.msg_to_encid.values())
+        for mlist in [cmd_msgs, resp_msgs]:
+            encoded_msgid = first_msgid
+            for msg in mlist:
+                if msg not in self.msg_to_encid:
+                    encoded_msgid += 1
+                    self.msg_to_encid[msg] = encoded_msgid
+            if encoded_msgid >= 1<<14:
+                # The mcu assumes all message ids encode to 1 or 2 bytes
+                error("Too many message ids")
         self.encid_to_msgid = {
             encoded_msgid: self.convert_encoded_msgid(encoded_msgid)
             for encoded_msgid in self.msg_to_encid.values()
@@ -316,18 +321,16 @@ class HandleCommandGeneration:
         # Convert ids to standard form (use both positive and negative numbers)
         msg_to_msgid = {msg: self.encid_to_msgid[encoded_msgid]
                         for msg, encoded_msgid in self.msg_to_encid.items()}
-        command_ids = [msg_to_msgid[msg]
-                       for msgname, msg in self.messages_by_name.items()
-                       if msgname in self.commands]
-        response_ids = [msg_to_msgid[msg]
-                        for msgname, msg in self.messages_by_name.items()
-                        if msgname not in self.commands]
-        data['commands'] = { msg: msgid for msg, msgid in msg_to_msgid.items()
-                             if msgid in command_ids }
-        data['responses'] = { msg: msgid for msg, msgid in msg_to_msgid.items()
-                              if msgid in response_ids }
+        cmd_msgs = {msg for msgname, msg in self.messages_by_name.items()
+                    if msgname in self.commands}
+        resp_msgs = {msg for msgname, msg in self.messages_by_name.items()
+                     if msgname not in self.commands}
+        data['commands'] = {msg: msgid for msg, msgid in msg_to_msgid.items()
+                            if msg in cmd_msgs}
+        data['responses'] = {msg: msgid for msg, msgid in msg_to_msgid.items()
+                             if msg in resp_msgs}
         output = {msg: msgid for msg, msgid in msg_to_msgid.items()
-                  if msgid not in command_ids and msgid not in response_ids}
+                  if msg not in cmd_msgs and msg not in resp_msgs}
         if output:
             data['output'] = output
     def lookup_types(self, msgformat, msgtype):
