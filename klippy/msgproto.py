@@ -5,10 +5,13 @@
 # This file may be distributed under the terms of the GNU GPLv3 license.
 import json, zlib, logging
 
-DefaultMessages = {
-    "identify_response offset=%u data=%.*s": 0,
-    "identify offset=%u count=%c": 1,
+DefaultResponses = {
+    "identify_response offset=%u data=%.*s": 0
 }
+DefaultCommands = {
+    "identify offset=%u count=%c": 1
+}
+DefaultMessages = dict(DefaultResponses, **DefaultCommands)
 
 MESSAGE_MIN = 5
 MESSAGE_MAX = 64
@@ -230,7 +233,9 @@ class MessageParser:
         self.unknown = UnknownFormat()
         self.enumerations = {}
         self.messages = []
-        self.messages_by_id = {}
+        # Command and response ids may overlap (separate id spaces)
+        self.commands_by_id = {}
+        self.responses_by_id = {}
         self.messages_by_name = {}
         self.msgid_by_format = {}
         self.msgid_parser = PT_int32()
@@ -238,7 +243,8 @@ class MessageParser:
         self.kconfig = None
         self.version = self.build_versions = ""
         self.raw_identify_data = ""
-        self._init_messages(DefaultMessages)
+        self._init_messages(DefaultResponses, 'response')
+        self._init_messages(DefaultCommands, 'command')
     def _error(self, msg, *params):
         raise error(self.warn_prefix + (msg % params))
     def check_packet(self, s):
@@ -261,13 +267,16 @@ class MessageParser:
             #logging.debug("got crc %s vs %s", repr(crc), repr(msgcrc))
             return -1
         return msglen
-    def dump(self, s):
+    def dump(self, s, is_command=False):
         msgseq = s[MESSAGE_POS_SEQ]
         out = ["seq: %02x" % (msgseq,)]
         pos = MESSAGE_HEADER_SIZE
+        by_id = self.responses_by_id
+        if is_command:
+            by_id = self.commands_by_id
         while 1:
             msgid, param_pos = self.msgid_parser.parse(s, pos)
-            mid = self.messages_by_id.get(msgid, self.unknown)
+            mid = by_id.get(msgid, self.unknown)
             params, pos = mid.parse(s, pos)
             out.append(mid.format_params(params))
             if pos >= len(s)-MESSAGE_TRAILER_SIZE:
@@ -284,7 +293,7 @@ class MessageParser:
         return str(params)
     def parse(self, s):
         msgid, param_pos = self.msgid_parser.parse(s, MESSAGE_HEADER_SIZE)
-        mid = self.messages_by_id.get(msgid, self.unknown)
+        mid = self.responses_by_id.get(msgid, self.unknown)
         params, pos = mid.parse(s, MESSAGE_HEADER_SIZE)
         if pos != len(s)-MESSAGE_TRAILER_SIZE:
             self._error("Extra data at end of message")
@@ -393,23 +402,20 @@ class MessageParser:
                 start_value, count = value
                 for i in range(count):
                     enums[enum_root + str(start_enum + i)] = start_value + i
-    def _init_messages(self, messages, command_ids=[], output_ids=[]):
+    def _init_messages(self, messages, msgtype):
+        by_id = self.responses_by_id
+        if msgtype == 'command':
+            by_id = self.commands_by_id
         for msgformat, msgid in messages.items():
-            msgtype = 'response'
-            if msgid in command_ids:
-                msgtype = 'command'
-            elif msgid in output_ids:
-                msgtype = 'output'
             self.messages.append((msgid, msgtype, msgformat))
             self.msgid_by_format[msgformat] = msgid
             msgid_bytes = []
             self.msgid_parser.encode(msgid_bytes, msgid)
             if msgtype == 'output':
-                self.messages_by_id[msgid] = OutputFormat(msgid_bytes,
-                                                          msgformat)
+                by_id[msgid] = OutputFormat(msgid_bytes, msgformat)
             else:
                 msg = MessageFormat(msgid_bytes, msgformat, self.enumerations)
-                self.messages_by_id[msgid] = msg
+                by_id[msgid] = msg
                 self.messages_by_name[msg.name] = msg
     def process_identify(self, data, decompress=True):
         try:
@@ -421,11 +427,9 @@ class MessageParser:
             commands = data.get('commands')
             responses = data.get('responses')
             output = data.get('output', {})
-            all_messages = dict(commands)
-            all_messages.update(responses)
-            all_messages.update(output)
-            self._init_messages(all_messages, commands.values(),
-                                output.values())
+            self._init_messages(commands, 'command')
+            self._init_messages(responses, 'response')
+            self._init_messages(output, 'output')
             self.config.update(data.get('config', {}))
             self.kconfig = data.get('kconfig')
             self.version = data.get('version', '')
