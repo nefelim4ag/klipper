@@ -9,6 +9,10 @@ from . import heaters
 class PIDCalibrate:
     def __init__(self, config):
         self.printer = config.get_printer()
+        gcode = self.printer.lookup_object('gcode')
+        gcode.register_mux_command('PID_CALIBRATE', 'HEATER', None,
+                                    self.cmd_PID_CALIBRATE,
+                                    desc=self.cmd_PID_CALIBRATE_help)
         self.printer.register_event_handler("klippy:connect",
                                             self._handle_connect)
     def _handle_connect(self):
