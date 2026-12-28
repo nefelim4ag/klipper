@@ -1015,10 +1015,19 @@ pid_Kd:
 #   as well as the number of degrees below the target before
 #   re-enabling the heater. The default is 2 degrees Celsius.
 #pwm_cycle_time: 0.100
-#   Time in seconds for each software PWM cycle of the heater. It is
+#   Time in seconds for each PWM cycle of the heater. It is
 #   not recommended to set this unless there is an electrical
 #   requirement to switch the heater faster than 10 times a second.
 #   The default is 0.100 seconds.
+#hardware_pwm: False
+#   Enable this to use hardware PWM instead of software PWM. Most
+#   heater circuits are not designed for fast switching and may
+#   overheat, so it is not recommended to enable this unless there is
+#   an electrical requirement to switch at very high speeds (for
+#   example, an induction heater). When using hardware PWM the actual
+#   cycle time is constrained by the implementation and may be
+#   significantly different than the requested pwm_cycle_time. The
+#   default is False.
 #min_extrude_temp: 170
 #   The minimum temperature (in Celsius) at which extruder move
 #   commands may be issued. The default is 170 Celsius.
@@ -2816,6 +2825,7 @@ target temperature.
 #pid_Ki:
 #pid_Kd:
 #pwm_cycle_time:
+#hardware_pwm:
 #min_temp:
 #max_temp:
 #   See the "extruder" section for the definition of the above
