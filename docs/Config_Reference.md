@@ -3147,6 +3147,28 @@ sensor_type: SHT3X
 #   above parameters.
 ```
 
+### CaliPile infrared temperature sensor
+
+Excelitas CaliPile (TPiS) two wire interface (I2C) infrared temperature
+sensors. The sensor calibration is read from the sensor EEPROM on
+startup and is reported in the log.
+
+```
+sensor_type: CaliPile
+#i2c_address:
+#   Default is 12 (0x0C).
+#i2c_mcu:
+#i2c_bus:
+#i2c_software_scl_pin:
+#i2c_software_sda_pin:
+#i2c_speed:
+#   See the "common I2C settings" section for a description of the
+#   above parameters.
+#emissivity: 1.0
+#   The emissivity of the measured object multiplied by the fraction
+#   of the sensor field of view that it covers. The default is 1.0.
+```
+
 ### LM75 temperature sensor
 
 LM75/LM75A two wire (I2C) connected temperature sensors. These sensors

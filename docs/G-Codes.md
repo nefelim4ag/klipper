@@ -271,6 +271,16 @@ V3.0 or V3.1 may also support `set_5V_output_mode`,
 `BLTOUCH_STORE MODE=<output_mode>`: This stores an output mode in the
 EEPROM of a BLTouch V3.1 Available output_modes are: `5V`, `OD`
 
+### [calipile]
+
+The following command is available when a
+[CaliPile sensor](Config_Reference.md#calipile-infrared-temperature-sensor)
+is configured.
+
+#### CALIPILE_DUMP
+`CALIPILE_DUMP SENSOR=<name>`: Report the sensor EEPROM content, the
+decoded calibration, and the current raw measurement (for debugging).
+
 ### [configfile]
 
 The configfile module is automatically loaded.
