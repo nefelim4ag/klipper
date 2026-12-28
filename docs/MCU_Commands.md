@@ -132,6 +132,16 @@ This section lists some commonly used config commands.
   see the description of the 'set_pwm_out' and 'config_digital_out'
   commands for parameter description.
 
+* `config_pwm_overvoltage pwm_pin=%u sense_pin=%u level=%c` : This
+  command configures a hardware cutoff for a hardware PWM pin. If the
+  voltage on 'sense_pin' rises above `(level + 1) / 64` of the
+  micro-controller analog supply voltage then the PWM pin is forced
+  low by the hardware and the micro-controller software goes into
+  shutdown mode. It must be sent prior to the config_pwm_out command
+  of the same pin. This command is only available on SAMD51 and SAME5x
+  micro-controllers that have a TCC3 timer (with PB17 as 'pwm_pin' and
+  PA6 as 'sense_pin').
+
 * `config_analog_in oid=%c pin=%u` : This command is used to configure
   a pin in analog input sampling mode. Once configured, the pin can be
   sampled at regular interval using the query_analog_in command (see
