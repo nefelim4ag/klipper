@@ -847,6 +847,17 @@ The idle_timeout module is automatically loaded.
 `SET_IDLE_TIMEOUT [TIMEOUT=<timeout>]`: Allows the user to set the
 idle timeout (in seconds).
 
+### [induction_heater]
+
+The following command is available when an
+[induction_heater config section](Config_Reference.md#induction_heater)
+is enabled.
+
+#### INDUCTION_CALIBRATE
+`INDUCTION_CALIBRATE [TARGET=<voltage>]`: Find the `pwm_cycle_time` and
+`max_power` that result in the given peak coil voltage (the default is
+90% of max_voltage). Use SAVE_CONFIG to store the results.
+
 ### [input_shaper]
 
 The following command is enabled if an

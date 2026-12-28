@@ -3284,6 +3284,35 @@ sensor_type: temperature_combined
 #   to combine (e.g. 5 degrees). To disable it, use a large value (e.g. 999.9)
 ```
 
+### [induction_heater]
+
+Overvoltage protection and [calibration](G-Codes.md#induction_heater)
+of an induction heater coil (SAMD51 and SAME5x only). See
+[sample-bondtech-indx.cfg](../config/sample-bondtech-indx.cfg) for an
+example.
+
+```
+[induction_heater]
+#heater: extruder
+#   The config section of the heater that controls the coil. The
+#   default is extruder.
+sense_pin:
+#   ADC pin connected (via a voltage divider) to the coil side of the
+#   switch. This parameter must be provided.
+cutoff_pin:
+#   Pin used to turn off the coil in hardware if the voltage is too
+#   high (must be PA6). It must have the same voltage divider as the
+#   sense_pin. This parameter must be provided.
+sense_scale:
+#   The coil voltage (in Volts) that results in a full scale reading
+#   on the sense_pin. For a 3.3V micro-controller with a 45K/1.5K
+#   divider this is 3.3 * (45 + 1.5) / 1.5 = 102.3. This parameter must
+#   be provided.
+#max_voltage: 90
+#   The micro-controller will turn off the coil and go into a shutdown
+#   state if the coil voltage exceeds this value. The default is 90.
+```
+
 ## Fans
 
 ### [fan]
