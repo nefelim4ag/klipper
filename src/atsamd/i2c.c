@@ -5,6 +5,7 @@
 //
 // This file may be distributed under the terms of the GNU GPLv3 license.
 
+#include "board/misc.h" // timer_is_before
 #include "internal.h" // enable_pclock
 #include "command.h" // shutdown
 #include "gpio.h" // i2c_setup
@@ -14,6 +15,18 @@
 #define TIME_RISE 125ULL // 125 nanoseconds
 #define I2C_FREQ      100000
 #define I2C_FREQ_FAST 400000
+
+// Enable the peripheral and force the bus into the idle state
+static void
+i2c_enable(SercomI2cm *si)
+{
+    si->CTRLA.reg |= SERCOM_I2CM_CTRLA_ENABLE;
+    while (si->SYNCBUSY.reg & SERCOM_I2CM_SYNCBUSY_ENABLE)
+        ;
+    si->STATUS.reg = SERCOM_I2CM_STATUS_BUSSTATE(1);
+    while (si->SYNCBUSY.reg & SERCOM_I2CM_SYNCBUSY_SYSOP)
+        ;
+}
 
 static void
 i2c_init(uint32_t bus, uint32_t rate, SercomI2cm *si)
@@ -37,14 +50,7 @@ i2c_init(uint32_t bus, uint32_t rate, SercomI2cm *si)
         baud = (freq/I2C_FREQ_FAST - 10 - freq*TIME_RISE/1000000000) / 2;
     }
     si->BAUD.reg = baud;
-    si->CTRLA.reg = areg | SERCOM_I2CM_CTRLA_ENABLE;
-    while (si->SYNCBUSY.reg & SERCOM_I2CM_SYNCBUSY_ENABLE)
-        ;
-
-    // Go into idle mode
-    si->STATUS.reg = SERCOM_I2CM_STATUS_BUSSTATE(1);
-    while (si->SYNCBUSY.reg & SERCOM_I2CM_SYNCBUSY_SYSOP)
-        ;
+    i2c_enable(si);
 }
 
 struct i2c_config
@@ -57,52 +63,91 @@ i2c_setup(uint32_t bus, uint32_t rate, uint8_t addr)
     return (struct i2c_config){ .si=si, .addr=addr<<1 };
 }
 
-static void
-i2c_wait(SercomI2cm *si)
+// Wait for the MB (address/data sent) or SB (data received) flag
+static int
+i2c_wait(SercomI2cm *si, uint32_t flag, uint32_t timeout)
 {
     for (;;) {
-        uint32_t intflag = si->INTFLAG.reg;
-        if (!(intflag & SERCOM_I2CM_INTFLAG_MB)) {
-            if (si->STATUS.reg & SERCOM_I2CM_STATUS_BUSERR)
-                shutdown("i2c buserror");
-            continue;
+        uint32_t intflag = si->INTFLAG.reg, status = si->STATUS.reg;
+        // The MB flag is also set on errors (even if waiting for SB)
+        if (intflag & SERCOM_I2CM_INTFLAG_MB) {
+            if (status & (SERCOM_I2CM_STATUS_BUSERR
+                          | SERCOM_I2CM_STATUS_ARBLOST))
+                return I2C_BUS_TIMEOUT;
+            if (status & SERCOM_I2CM_STATUS_RXNACK)
+                return I2C_BUS_NACK;
         }
-        if (intflag & SERCOM_I2CM_INTFLAG_ERROR)
-            shutdown("i2c error");
-        break;
+        if (intflag & flag)
+            return I2C_BUS_SUCCESS;
+        if (!timer_is_before(timer_read_time(), timeout))
+            return I2C_BUS_TIMEOUT;
     }
 }
 
-static void
-i2c_start(SercomI2cm *si, uint8_t addr)
+static int
+i2c_start(SercomI2cm *si, uint8_t addr, uint32_t flag, uint32_t timeout)
 {
     si->ADDR.reg = addr;
-    i2c_wait(si);
+    return i2c_wait(si, flag, timeout);
 }
 
-static void
-i2c_send_byte(SercomI2cm *si, uint8_t b)
+static int
+i2c_send_byte(SercomI2cm *si, uint8_t b, uint32_t timeout)
 {
     si->DATA.reg = b;
-    i2c_wait(si);
+    return i2c_wait(si, SERCOM_I2CM_INTFLAG_MB, timeout);
 }
 
+// Issue a bus command (2=read next byte, 3=stop) after sending ACK or NACK
 static void
-i2c_stop(SercomI2cm *si)
+i2c_command(SercomI2cm *si, uint32_t cmd, uint32_t ackact)
 {
-    si->CTRLB.reg = SERCOM_I2CM_CTRLB_CMD(3);
+    si->CTRLB.reg = ackact;
+    si->CTRLB.reg = ackact | SERCOM_I2CM_CTRLB_CMD(cmd);
+    while (si->SYNCBUSY.reg & SERCOM_I2CM_SYNCBUSY_SYSOP)
+        ;
+}
+
+// Release the bus after an error
+static void
+i2c_abort(SercomI2cm *si, int ret)
+{
+    if (ret != I2C_BUS_TIMEOUT) {
+        i2c_command(si, 3, SERCOM_I2CM_CTRLB_ACKACT);
+        return;
+    }
+    // Bus state is unknown - restart the peripheral
+    si->CTRLA.reg &= ~SERCOM_I2CM_CTRLA_ENABLE;
+    while (si->SYNCBUSY.reg & SERCOM_I2CM_SYNCBUSY_ENABLE)
+        ;
+    i2c_enable(si);
+}
+
+// Send start, address, and data (without a stop)
+static int
+i2c_do_write(SercomI2cm *si, uint8_t addr, uint8_t write_len, uint8_t *write
+             , uint32_t timeout)
+{
+    int ret = i2c_start(si, addr, SERCOM_I2CM_INTFLAG_MB, timeout);
+    if (ret == I2C_BUS_NACK)
+        return I2C_BUS_START_NACK;
+    while (write_len-- && ret == I2C_BUS_SUCCESS)
+        ret = i2c_send_byte(si, *write++, timeout);
+    return ret;
 }
 
 int
 i2c_write(struct i2c_config config, uint8_t write_len, uint8_t *write)
 {
     SercomI2cm *si = (SercomI2cm *)config.si;
-    i2c_start(si, config.addr);
-    while (write_len--)
-        i2c_send_byte(si, *write++);
-    i2c_stop(si);
+    uint32_t timeout = timer_read_time() + timer_from_us(5000);
 
-    return I2C_BUS_SUCCESS;
+    int ret = i2c_do_write(si, config.addr, write_len, write, timeout);
+    if (ret != I2C_BUS_SUCCESS)
+        i2c_abort(si, ret);
+    else
+        i2c_command(si, 3, 0);
+    return ret;
 }
 
 int
@@ -110,48 +155,36 @@ i2c_read(struct i2c_config config, uint8_t reg_len, uint8_t *reg
          , uint8_t read_len, uint8_t *read)
 {
     SercomI2cm *si = (SercomI2cm *)config.si;
+    uint32_t timeout = timer_read_time() + timer_from_us(5000);
+    int ret;
 
-    // start in write mode and write register if provided
-    if(reg_len) {
-        // start in write mode
-        si->ADDR.reg = config.addr;
-        while (!(si->INTFLAG.reg & SERCOM_I2CM_INTFLAG_MB));
-
-        // write registers
-        while (reg_len--){
-            si->DATA.reg = *reg++;
-            while (!(si->INTFLAG.reg & SERCOM_I2CM_INTFLAG_MB));
-        }
+    if (reg_len) {
+        // Write the register
+        ret = i2c_do_write(si, config.addr, reg_len, reg, timeout);
+        if (ret != I2C_BUS_SUCCESS)
+            goto abrt;
     }
 
-    // start with read bit enabled
-    si->ADDR.reg = (config.addr | 0x1);
-
-    // read bytes from slave
-    while (read_len--){
-        while (!(si->INTFLAG.reg & SERCOM_I2CM_INTFLAG_SB));
-
-        if (read_len){
-            // set ACK response
-            si->CTRLB.reg &= ~SERCOM_I2CM_CTRLB_ACKACT;
-            while (si->SYNCBUSY.bit.SYSOP);
-
-            // execute ACK succeded by byte read
-            si->CTRLB.reg |= SERCOM_I2CM_CTRLB_CMD(2);
-            while (si->SYNCBUSY.bit.SYSOP);
-        } else {
-            // set NACK response
-            si->CTRLB.reg |= SERCOM_I2CM_CTRLB_ACKACT;
-            while (si->SYNCBUSY.bit.SYSOP);
-
-            // execute NACK succeded by stop condition
-            si->CTRLB.reg |= SERCOM_I2CM_CTRLB_CMD(3);
-            while (si->SYNCBUSY.bit.SYSOP);
-        }
-
-        // read received data byte
+    // Start/re-start in read mode (this also receives the first byte)
+    ret = i2c_start(si, config.addr | 0x01, SERCOM_I2CM_INTFLAG_SB, timeout);
+    if (ret == I2C_BUS_NACK)
+        ret = I2C_BUS_START_READ_NACK;
+    if (ret != I2C_BUS_SUCCESS)
+        goto abrt;
+    for (;;) {
         *read++ = si->DATA.reg;
+        if (!--read_len)
+            break;
+        // ACK this byte and read the next one
+        i2c_command(si, 2, 0);
+        ret = i2c_wait(si, SERCOM_I2CM_INTFLAG_SB, timeout);
+        if (ret != I2C_BUS_SUCCESS)
+            goto abrt;
     }
-
+    // NACK last byte and stop
+    i2c_command(si, 3, SERCOM_I2CM_CTRLB_ACKACT);
     return I2C_BUS_SUCCESS;
+abrt:
+    i2c_abort(si, ret);
+    return ret;
 }
