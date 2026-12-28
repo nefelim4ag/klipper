@@ -1,4 +1,4 @@
-// Hardware PWM support on samd21
+// Hardware PWM support on samd21, samc21, samd51, and same5x
 //
 // Copyright (C) 2018-2019  Kevin O'Connor <kevin@koconnor.net>
 //
@@ -18,6 +18,9 @@ static const struct tcc_info_s tcc_info[] = {
     { TCC0, TCC0_GCLK_ID, ID_TCC0 },
     { TCC1, TCC1_GCLK_ID, ID_TCC1 },
     { TCC2, TCC2_GCLK_ID, ID_TCC2 },
+#ifdef TCC3
+    { TCC3, TCC3_GCLK_ID, ID_TCC3 },
+#endif
 };
 
 // PWM pins and their TCC device/channel
@@ -25,6 +28,13 @@ struct gpio_pwm_info {
     uint8_t gpio, ptype, tcc, channel;
 };
 static const struct gpio_pwm_info pwm_regs[] = {
+#if CONFIG_MACH_SAMX5
+    { GPIO('B', 11), 'G', 1, 1 },
+    { GPIO('B', 16), 'G', 0, 4 },
+#ifdef TCC3
+    { GPIO('B', 17), 'F', 3, 1 },
+#endif
+#else
     { GPIO('A', 4),  'E', 0, 0 },
     { GPIO('A', 5),  'E', 0, 1 },
     { GPIO('A', 6),  'E', 1, 0 },
@@ -45,6 +55,7 @@ static const struct gpio_pwm_info pwm_regs[] = {
     { GPIO('A', 31), 'E', 1, 1 },
     { GPIO('B', 30), 'E', 0, 0 },
     { GPIO('B', 31), 'E', 0, 1 },
+#endif
 };
 
 #define MAX_PWM (1<<15)
@@ -64,6 +75,18 @@ gpio_pwm_setup(uint8_t pin, uint32_t cycle_time, uint32_t val)
 
     // Enable timer clock
     enable_pclock(tcc_info[p->tcc].pclk_id, tcc_info[p->tcc].pm_id);
+
+    // Convert cycle_time from CONFIG_CLOCK_FREQ to timer clock ticks
+    uint32_t pclk = get_pclock_frequency(tcc_info[p->tcc].pclk_id);
+    if (pclk != CONFIG_CLOCK_FREQ) {
+        uint32_t mult = pclk / 2000000, div = CONFIG_CLOCK_FREQ / 2000000;
+        uint32_t max_cycle_time = UINT32_MAX / mult - div;
+        if (cycle_time > max_cycle_time)
+            cycle_time = max_cycle_time;
+        cycle_time = DIV_ROUND_CLOSEST(cycle_time * mult, div);
+    }
+
+    // Map cycle_time to pwm clock divisor
     uint32_t cs = 0, period_ticks = cycle_time;
     uint32_t prescaler_div[] = { 1, 2, 4, 8, 16, 64, 256, 1024 };
     while (period_ticks > MAX_PWM && cs < ARRAY_SIZE(prescaler_div) - 1) {
@@ -96,7 +119,7 @@ gpio_pwm_setup(uint8_t pin, uint32_t cycle_time, uint32_t val)
     struct gpio_pwm g = (struct gpio_pwm) {
 #if CONFIG_MACH_SAMD21
         .reg = (void*)&tcc->CCB[p->channel].reg,
-#elif CONFIG_MACH_SAMC21
+#else
         .reg = (void*)&tcc->CCBUF[p->channel].reg,
 #endif
         .hwpwm_ticks = period_ticks,
