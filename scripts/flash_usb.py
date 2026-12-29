@@ -232,7 +232,11 @@ def flash_atsam4(options, binfile):
 def flash_atsamd(options, binfile):
     extra_flags = ["--offset=0x%x" % (options.start,), "-b", "-R"]
     try:
-        flash_bossac(options.device, binfile, extra_flags)
+        if re.match(r"^[a-fA-F0-9]{4}:[a-fA-F0-9]{4}$", options.device.strip()):
+            # Device is already in a DFU bootloader
+            flash_dfuutil(options.device, binfile, [], options.sudo)
+        else:
+            flash_bossac(options.device, binfile, extra_flags)
     except error as e:
         sys.stderr.write("Failed to flash to %s: %s\n" % (
             options.device, str(e)))

@@ -147,12 +147,15 @@ choice
         bool "8KiB bootloader"
     config SAMD_FLASH_START_4000
         bool "16KiB bootloader"
+    config SAMD_FLASH_START_4000_CRC
+        depends on MACH_SAMX5
+        bool "16KiB bootloader with CRC (Bondtech INDX)"
     config SAMD_FLASH_START_0000
         bool "No bootloader"
 endchoice
 config FLASH_APPLICATION_ADDRESS
     hex
-    default 0x4000 if SAMD_FLASH_START_4000
+    default 0x4000 if SAMD_FLASH_START_4000 || SAMD_FLASH_START_4000_CRC
     default 0x2000 if SAMD_FLASH_START_2000
     default 0x0000
 

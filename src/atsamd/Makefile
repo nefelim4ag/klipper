@@ -47,7 +47,8 @@ target-y += $(OUT)klipper.bin $(OUT)klipper.elf.hex
 
 $(OUT)klipper.bin: $(OUT)klipper.elf
 	@echo "  Creating bin file $@"
-	$(Q)$(OBJCOPY) -O binary $< $@
+	$(Q)$(OBJCOPY) -O binary $< $(if $(CONFIG_SAMD_FLASH_START_4000_CRC),$@.nocrc,$@)
+	$(if $(CONFIG_SAMD_FLASH_START_4000_CRC),$(Q)$(PYTHON) ./scripts/update_samd_crc.py -s "$(CONFIG_FLASH_APPLICATION_ADDRESS)" $@.nocrc $@)
 
 $(OUT)klipper.elf.hex: $(OUT)klipper.elf
 	@echo "  Creating hex file $@"
@@ -61,6 +62,10 @@ lib/bossac/bin/bossac:
 BOSSAC_OFFSET-$(CONFIG_MACH_SAMD21) := 0x2000
 BOSSAC_OFFSET-$(CONFIG_MACH_SAMX5) := 0x4000
 
-flash: $(OUT)klipper.bin lib/bossac/bin/bossac
+# The bootloader with CRC is flashed using dfu-util
+FLASH_TOOL-y := lib/bossac/bin/bossac
+FLASH_TOOL-$(CONFIG_SAMD_FLASH_START_4000_CRC) :=
+
+flash: $(OUT)klipper.bin $(FLASH_TOOL-y)
 	@echo "  Flashing $< to $(FLASH_DEVICE)"
 	$(Q)$(PYTHON) ./scripts/flash_usb.py -t $(CONFIG_MCU) -d "$(FLASH_DEVICE)" -s "$(BOSSAC_OFFSET-y)" $(OUT)klipper.bin
